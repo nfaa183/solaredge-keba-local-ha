@@ -212,6 +212,9 @@ One screen without scrolling for a tablet in landscape (tuned for 1280 x 800 CSS
 live flow, today's energy, a **stacked power balance** over 12 h with the **average price** of
 the energy used, and the charger controlled through evcc.
 
+<img width="800" alt="Tablet dashboard" src="https://github.com/user-attachments/assets/8afb96f6-4027-4898-8c4f-812eb0adc2bd" />
+
+
 ```
  [ Right now (flow)   ][ Today (energy)     ][ Power balance, 12 h ]
  [ PV forecast | Tariff ][                  ][ sources above 0     ]
