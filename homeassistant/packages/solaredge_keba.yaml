@@ -6,6 +6,7 @@
 #   sensor.solaredge_meter_power            grid meter power (W), SolarEdge sign: + export, - import
 #   binary_sensor.keba_charging             keba_one_ev "Charging"
 #   binary_sensor.keba_vehicle_connected    keba_one_ev "Vehicle Connected"
+#   sensor.keba_charging_power              keba_one_ev "Charging Power" (W)
 #
 # Load it with, in configuration.yaml:
 #   homeassistant:
@@ -78,6 +79,18 @@ template:
           {% if pv is none or g is none or b is none %}{{ none }}
           {% else %}{{ [pv + g + b, 0] | max | round(0) }}{% endif %}
 
+      # House consumption without the car, used by the stacked balance of the tablet dashboard
+      # (otherwise the charger would be counted twice)
+      - name: "House power without charger"
+        unique_id: se_keba_house_power_without_charger
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set h = states('sensor.house_power') | float(none) %}
+          {% set c = states('sensor.keba_charging_power') | float(0) %}
+          {% if h is none %}{{ none }}{% else %}{{ [h - c, 0] | max | round(0) }}{% endif %}
+
       # Charger status in evcc format: A = no vehicle, B = vehicle connected, C = charging
       - name: "Charger status evcc"
         unique_id: se_keba_charger_status_evcc
@@ -115,3 +128,9 @@ sensor:
     unit_prefix: k
     unit_time: h
     round: 3
+
+# Kiosk mode of the tablet dashboard: on = kiosk, off = header and sidebar visible
+input_boolean:
+  tablet_kiosk:
+    name: "Tablet kiosk"
+    icon: mdi:tablet-dashboard

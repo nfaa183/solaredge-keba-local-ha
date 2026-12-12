@@ -11,6 +11,7 @@ x-series) and a **SolarEdge inverter with DC-coupled battery**, without the Sola
 | Charging logic | evcc, as a Home Assistant app, **no sponsor token** | [evcc.io](https://evcc.io) |
 | Helper sensors | One HA package (this repo) | [`solaredge_keba.yaml`](homeassistant/packages/solaredge_keba.yaml) |
 | Dashboard (optional) | Native cards + power-flow-card-plus | [`energy.yaml`](homeassistant/dashboards/energy.yaml) |
+| Wall tablet dashboard (optional) | Kiosk, stacked power balance, evcc control | [`tablet.yaml`](homeassistant/dashboards/tablet.yaml) |
 
 ```
  SolarEdge ONE charger --OCPP 1.6 :9000--> [ OCPP server        ]
@@ -23,8 +24,9 @@ Result on the reference installation: the car charges on solar surplus with adju
 thresholds, the home battery is never drained into the car, everything works without Internet.
 Trade-off: the charger disappears from the SolarEdge app.
 
-> Personal setup, shared as-is, tested in November 2026. Not affiliated with SolarEdge, KEBA,
-> evcc or Home Assistant. Each step below ends with a check: do not go further until it passes.
+> Personal setup, shared as-is, tested in November and December 2026. Not affiliated with
+> SolarEdge, KEBA, evcc or Home Assistant. Each step below ends with a check: do not go further
+> until it passes.
 
 ## Reference installation
 
@@ -33,11 +35,12 @@ Trade-off: the charger disappears from the SolarEdge app.
 | Inverter | SolarEdge SE10K (SetApp), three-phase |
 | Battery | 2 x SolarEdge 48 V, 4.6 kWh each (9.2 kWh), DC-coupled |
 | Charger | SolarEdge ONE EV Charger = KEBA KC-P30 x-series, firmware 2.1.1, three-phase |
-| Home Assistant | HAOS 2026.11.1 |
-| keba_one_ev | v1.8.0 |
-| OCPP integration | v0.12.3 |
-| evcc | 0.319.0 (Home Assistant app) |
+| Home Assistant | HAOS 2026.12.0 |
+| keba_one_ev | v1.9.0 |
+| OCPP integration | v0.13.0 |
+| evcc | 0.320.0 (Home Assistant app) |
 | power-flow-card-plus | v0.6.1 |
+| Tablet dashboard only | apexcharts-card v2.5.1, kiosk-mode v16.1.0, ha-evcc 2026.12.2 |
 
 Since HA 2026.11, HACS is built in as **Settings -> Marketplace**. "Marketplace" below means that.
 
@@ -105,8 +108,10 @@ It creates:
 | `sensor.battery_power` | Battery power, + discharge / - charge |
 | `sensor.battery_charge_power`, `sensor.battery_discharge_power` | Battery power split in two |
 | `sensor.house_power` | House consumption (car included) = PV + grid + battery |
+| `sensor.house_power_without_charger` | House consumption minus the charger (tablet dashboard) |
 | `sensor.charger_status_evcc` | `A` no car, `B` car connected, `C` charging |
 | `sensor.pv_energy`, `sensor.battery_energy_charged`, `sensor.battery_energy_discharged` | kWh counters rebuilt from power |
+| `input_boolean.tablet_kiosk` | Kiosk mode of the tablet dashboard (step 9) |
 
 **Check:**
 - At night: `pv_power` = 0, and `house_power` = `grid_power` + `battery_power`.
@@ -200,6 +205,59 @@ itself after about 1 minute and stops about 3 minutes after the surplus disappea
 1. Marketplace -> **power-flow-card-plus** -> install.
 2. Settings -> Dashboards -> add dashboard -> open it -> edit -> menu -> *Raw configuration editor*
    -> paste [`homeassistant/dashboards/energy.yaml`](homeassistant/dashboards/energy.yaml).
+
+## Step 9. Wall tablet dashboard (optional)
+
+One screen without scrolling for a tablet in landscape (tuned for 1280 x 800 CSS pixels):
+live flow, today's energy, a **stacked power balance** over 12 h with the **average price** of
+the energy used, and the charger controlled through evcc.
+
+```
+ [ Right now (flow)   ][ Today (energy)     ][ Power balance, 12 h ]
+ [ PV forecast | Tariff ][                  ][ sources above 0     ]
+ [ Charger: mode, power, vehicle, session,  ][ uses below 0        ]
+ [ solar share, max current, duration       ][ + average price     ]
+```
+
+1. Marketplace -> install **apexcharts-card**, **kiosk-mode** and **evcc Solar Charging**
+   (marq24/ha-evcc). Add the ha-evcc integration: host `http://127.0.0.1:7070` when evcc runs as
+   an HA app (host network), websocket on.
+   The setup form must be submitted with **every field**, including the two "extended ...
+   interval" fields, otherwise it fails with an error 500.
+2. ha-evcc entity ids contain the evcc loadpoint title. The dashboard assumes a loadpoint called
+   "Charger" (`select.evcc_charger_mode`...). Adapt the ids if yours differs.
+3. Optional entity settings, for nicer tiles: `binary_sensor.evcc_charger_connected` -> *Show as*
+   **Plug** ("Plugged in" instead of "On"); `sensor.evcc_charger_charge_duration` -> unit **h**.
+4. Add [Forecast.Solar](https://www.home-assistant.io/integrations/forecast_solar/) for the PV
+   forecast tile (`sensor.energy_production_today`), or remove that tile.
+5. Add a dashboard, raw configuration editor, paste
+   [`homeassistant/dashboards/tablet.yaml`](homeassistant/dashboards/tablet.yaml).
+6. On the tablet (Home Assistant Companion app): Profile -> *Dashboard* -> this dashboard
+   (per device). App settings -> *Keep screen on*. Android: screen lock *None*, developer option
+   *Stay awake* (screen on while charging), battery protection 80 %, HA app battery *Unrestricted*.
+
+How it works:
+- **Layout:** one section spanning 3 columns = a 36-column grid. Cards have a fixed size and CSS
+  grid auto-placement puts the charger block under the first two columns while the chart spans
+  the full height on the right.
+- **Power balance:** each source and use is one series with a `transform` that keeps only its
+  sign (`max(x, 0)` or `-max(-x, 0)`), grouped by 15-min averages. Sources above zero (solar,
+  battery discharge, grid import), uses below zero (home, charger, battery charge, grid export):
+  both sides have the same height. `house_power_without_charger` avoids counting the car twice.
+  Columns, not areas: ApexCharts does not stack negative values correctly in area mode.
+- **Average price:** `sensor.evcc_tariff_price_home` is computed by evcc from the solar / grid mix
+  and the tariffs set in evcc. On the reference installation: 0.26 CHF/kWh from the grid only,
+  down to about 0.10 with solar.
+- **Aligned zeros:** both axes have fixed symmetric bounds (+/-15 kW, +/-0.30 CHF/kWh) so that
+  0 W and 0.00 CHF/kWh are on the same line. Set the W bound to your peak power.
+- **Kiosk toggle:** kiosk mode is on only while `input_boolean.tablet_kiosk` is on. Switch it off
+  from a phone to reach the app settings on the tablet; the tablet can use a read-only user.
+  `entity_settings` does nothing in kiosk-mode v16, hence the JavaScript template.
+
+**Check:** the whole dashboard fits on the tablet screen without scrolling; the stacked columns
+are symmetrical around zero; changing the charging mode on the tablet changes it in evcc.
+After editing the dashboard, if the tablet still shows the old version: Android settings ->
+Apps -> Home Assistant -> *Force stop*, then Storage -> *Clear cache*.
 
 ## Known issues and limits
 
