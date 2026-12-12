@@ -1,0 +1,199 @@
+# "Tablet" dashboard: one screen, no scrolling, for a wall tablet in kiosk mode.
+# Tuned for a 1280 x 800 CSS viewport (Samsung Galaxy Tab A11+ in landscape).
+#
+# Community parts (Settings -> Marketplace):
+#   - power-flow-card-plus   (live flow)
+#   - apexcharts-card        (stacked power balance + average price)
+#   - kiosk-mode             (hides header and sidebar)
+#   - ha-evcc (marq24)       (charger control through evcc)
+# Helper entities: homeassistant/packages/solaredge_keba.yaml (README, step 4 and step 9).
+#
+# ADAPT: the ha-evcc entity ids contain the evcc loadpoint title. Here the loadpoint is
+# called "Charger" (select.evcc_charger_mode...). With another title, replace "charger".
+#
+# Layout: a single section spanning 3 columns gives a 36-column grid. Cards have a fixed
+# size (grid_options) and CSS grid auto-placement does the rest:
+#   [ Right now 12x6 ][ Today 12x7      ][ Power balance  ]
+#   [ 2 tiles  12x1  ][                 ][ 12 x 10, full  ]
+#   [ Charger, 24 columns: mode + 6 tiles ][ height       ]
+# Headings need columns: 12, otherwise they take the full width.
+
+kiosk_mode:
+  # Kiosk only while the toggle is on: switch it off from a phone to reach the app
+  # settings on the tablet. (entity_settings does nothing in kiosk-mode v16, use a template.)
+  kiosk: "[[[ is_state('input_boolean.tablet_kiosk', 'on') ]]]"
+
+views:
+  - title: Tablet
+    path: tablet
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: heading
+            heading: Right now
+            icon: mdi:flash
+            grid_options: {columns: 12, rows: 1}
+          - type: heading
+            heading: Today
+            icon: mdi:calendar-today
+            grid_options: {columns: 12, rows: 1}
+          - type: heading
+            heading: Power, last 12 h
+            icon: mdi:chart-line
+            grid_options: {columns: 12, rows: 1}
+
+          - type: custom:power-flow-card-plus
+            entities:
+              grid: {entity: sensor.grid_power, name: Grid}              # + import, - export
+              solar: {entity: sensor.pv_power, name: Solar}
+              battery:
+                entity: sensor.battery_power                             # + discharge, - charge
+                state_of_charge: sensor.solaredge_battery_soe
+                name: Battery
+              home: {entity: sensor.house_power, name: Home, override_state: true}
+              individual:
+                - entity: sensor.keba_charging_power
+                  name: Charger
+                  icon: mdi:ev-station
+                  display_zero: true
+            watt_threshold: 1000
+            kw_decimals: 2
+            clickable_entities: true
+            grid_options: {columns: 12, rows: 6}
+
+          - type: energy-date-selection
+            grid_options: {columns: 12, rows: 1}
+
+          # Stacked power balance, 15-min averages. Sources above zero, uses below zero:
+          # both sides have the same height (power balance of the house).
+          # Columns, not areas: ApexCharts does not stack negative values correctly in area mode.
+          - type: custom:apexcharts-card
+            graph_span: 12h
+            update_interval: 1min
+            header: {show: false}
+            all_series_config:
+              type: column
+              opacity: 0.85
+              stroke_width: 0
+              group_by: {func: avg, duration: 15min}
+              show: {legend_value: false}
+            series:
+              - {entity: sensor.pv_power, name: Solar, color: "#FFB300", yaxis_id: w,
+                 transform: "return Math.max(parseFloat(x)||0,0);"}
+              - {entity: sensor.battery_power, name: Battery (discharge), color: "#66BB6A", yaxis_id: w,
+                 transform: "return Math.max(parseFloat(x)||0,0);"}
+              - {entity: sensor.grid_power, name: Grid import, color: "#EF5350", yaxis_id: w,
+                 transform: "return Math.max(parseFloat(x)||0,0);"}
+              - {entity: sensor.house_power_without_charger, name: Home, color: "#42A5F5", yaxis_id: w,
+                 transform: "return -Math.max(parseFloat(x)||0,0);"}
+              - {entity: sensor.keba_charging_power, name: Charger, color: "#AB47BC", yaxis_id: w,
+                 transform: "return -Math.max(parseFloat(x)||0,0);"}
+              - {entity: sensor.battery_power, name: Battery (charge), color: "#A5D6A7", yaxis_id: w,
+                 transform: "return -Math.max(-(parseFloat(x)||0),0);"}
+              - {entity: sensor.grid_power, name: Grid export, color: "#FF8A65", yaxis_id: w,
+                 transform: "return -Math.max(-(parseFloat(x)||0),0);"}
+              # Effective price of the energy used by the house, computed by evcc from the
+              # solar / grid mix and the tariffs configured in evcc (grid, feed-in).
+              - {entity: sensor.evcc_tariff_price_home, name: Average price, type: line, color: "#00ACC1",
+                 stroke_width: 3, curve: smooth, opacity: 1, yaxis_id: price,
+                 transform: "return parseFloat(x);"}
+            # Fixed symmetric bounds on both axes so that 0 W and 0.00 CHF/kWh are on the same
+            # line. Dynamic min/max functions gave inconsistent axes. Set the W bound to your peak.
+            yaxis:
+              - id: w
+                min: -15000
+                max: 15000
+                decimals: 0
+                apex_config:
+                  tickAmount: 6
+                  labels: {formatter: "EVAL:function(v){return Math.abs(v).toFixed(0)}"}
+              - id: price
+                opposite: true
+                min: -0.3
+                max: 0.3
+                apex_config:
+                  tickAmount: 6
+                  title: {text: CHF/kWh}
+                  labels: {formatter: "EVAL:function(v){return v<-0.001?'':v.toFixed(2)}"}
+            apex_config:
+              chart: {height: 590, stacked: true}
+              plotOptions: {bar: {columnWidth: "90%"}}
+              legend: {position: bottom}
+              xaxis: {labels: {datetimeUTC: false, format: "HH:mm"}}
+              tooltip:
+                shared: true
+                y:
+                  formatter: >-
+                    EVAL:function(v,o){return (o&&o.w&&o.w.config.series[o.seriesIndex].name==='Average price')
+                    ? v.toFixed(3)+' CHF/kWh' : Math.abs(v).toFixed(0)+' W'}
+            grid_options: {columns: 12, rows: 10}
+
+          - type: energy-distribution
+            link_dashboard: true
+            grid_options: {columns: 12, rows: 6}
+
+          # Fill the space under the flow card
+          - type: tile
+            entity: sensor.energy_production_today          # Forecast.Solar
+            name: PV forecast
+            icon: mdi:weather-sunny
+            color: amber
+            grid_options: {columns: 6, rows: 1}
+          - type: tile
+            entity: sensor.evcc_tariff_grid
+            name: Grid tariff
+            icon: mdi:cash
+            color: orange
+            grid_options: {columns: 6, rows: 1}
+
+          - type: heading
+            heading: Charger
+            icon: mdi:ev-station
+            grid_options: {columns: 24, rows: 1}
+          - type: tile
+            entity: select.evcc_charger_mode                # off / smart / now
+            name: Charging mode
+            icon: mdi:car-electric
+            color: green
+            features: [{type: select-options}]
+            features_position: inline
+            grid_options: {columns: 12, rows: 1}
+          - type: tile
+            entity: sensor.evcc_charger_charge_power
+            name: Power
+            icon: mdi:flash
+            color: cyan
+            grid_options: {columns: 6, rows: 1}
+          - type: tile
+            entity: binary_sensor.evcc_charger_connected    # set device class "plug" in the entity settings
+            name: Vehicle
+            icon: mdi:ev-plug-type2
+            color: cyan
+            grid_options: {columns: 6, rows: 1}
+          - type: tile
+            entity: sensor.evcc_charger_session_energy
+            name: Session
+            icon: mdi:counter
+            color: cyan
+            grid_options: {columns: 6, rows: 1}
+          - type: tile
+            entity: sensor.evcc_charger_session_solar_percentage
+            name: Solar share
+            icon: mdi:solar-power-variant
+            color: amber
+            grid_options: {columns: 6, rows: 1}
+          - type: tile
+            entity: select.evcc_charger_max_current
+            name: Max current
+            icon: mdi:current-ac
+            color: cyan
+            grid_options: {columns: 6, rows: 1}
+          - type: tile
+            entity: sensor.evcc_charger_charge_duration     # display unit set to h in the entity settings
+            name: Duration
+            icon: mdi:timer-outline
+            color: cyan
+            grid_options: {columns: 6, rows: 1}
