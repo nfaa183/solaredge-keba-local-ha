@@ -3,9 +3,9 @@
 #
 # Community parts (Settings -> Marketplace):
 #   - power-flow-card-plus   (live flow)
-#   - apexcharts-card        (stacked power balance + average price)
+#   - apexcharts-card        (stacked power balance + effective price)
 #   - kiosk-mode             (hides header and sidebar)
-#   - ha-evcc (marq24)       (charger control through evcc)
+#   - ha-evcc (marq24)       (charger control through evcc, tariffs)
 # Helper entities: homeassistant/packages/solaredge_keba.yaml (README, step 4 and step 9).
 #
 # ADAPT: the ha-evcc entity ids contain the evcc loadpoint title. Here the loadpoint is
@@ -95,9 +95,9 @@ views:
                  transform: "return -Math.max(-(parseFloat(x)||0),0);"}
               - {entity: sensor.grid_power, name: Grid export, color: "#FF8A65", yaxis_id: w,
                  transform: "return -Math.max(-(parseFloat(x)||0),0);"}
-              # Effective price of the energy used by the house, computed by evcc from the
-              # solar / grid mix and the tariffs configured in evcc (grid, feed-in).
-              - {entity: sensor.evcc_tariff_price_home, name: Average price, type: line, color: "#00ACC1",
+              # Effective price of the energy used by the house (package): solar 0, battery at
+              # the cost of its content, export at the feed-in tariff. Between -feed-in and grid.
+              - {entity: sensor.effective_price, name: Effective price, type: line, color: "#00ACC1",
                  stroke_width: 3, curve: smooth, opacity: 1, yaxis_id: price,
                  transform: "return parseFloat(x);"}
             # Fixed symmetric bounds on both axes so that 0 W and 0.00 CHF/kWh are on the same
@@ -117,7 +117,7 @@ views:
                 apex_config:
                   tickAmount: 6
                   title: {text: CHF/kWh}
-                  labels: {formatter: "EVAL:function(v){return v<-0.001?'':v.toFixed(2)}"}
+                  labels: {formatter: "EVAL:function(v){return v.toFixed(2)}"}
             apex_config:
               chart: {height: 590, stacked: true}
               plotOptions: {bar: {columnWidth: "90%"}}
@@ -127,7 +127,7 @@ views:
                 shared: true
                 y:
                   formatter: >-
-                    EVAL:function(v,o){return (o&&o.w&&o.w.config.series[o.seriesIndex].name==='Average price')
+                    EVAL:function(v,o){return (o&&o.w&&o.w.config.series[o.seriesIndex].name==='Effective price')
                     ? v.toFixed(3)+' CHF/kWh' : Math.abs(v).toFixed(0)+' W'}
             grid_options: {columns: 12, rows: 10}
 
