@@ -4,9 +4,12 @@
 #   sensor.solaredge_inverter_dc_power      inverter DC power (W)
 #   sensor.solaredge_battery_dc_power       battery DC power (W), SolarEdge sign: + charging, - discharging
 #   sensor.solaredge_meter_power            grid meter power (W), SolarEdge sign: + export, - import
+#   sensor.solaredge_battery_soe            battery state of energy (%)
 #   binary_sensor.keba_charging             keba_one_ev "Charging"
 #   binary_sensor.keba_vehicle_connected    keba_one_ev "Vehicle Connected"
 #   sensor.keba_charging_power              keba_one_ev "Charging Power" (W)
+# The effective price (end of file) also uses the evcc tariffs exposed by ha-evcc:
+#   sensor.evcc_tariff_grid, sensor.evcc_tariff_feed_in (CHF/kWh or your currency)
 #
 # Load it with, in configuration.yaml:
 #   homeassistant:
@@ -99,6 +102,34 @@ template:
           {% elif is_state('binary_sensor.keba_vehicle_connected', 'on') %}B
           {% else %}A{% endif %}
 
+      # Effective price of the energy used by the house (tablet dashboard).
+      # Solar costs 0, grid import costs the grid tariff, the battery costs what its content
+      # cost (input_number.battery_stock_cost), and export earns the feed-in tariff:
+      #   (grid import not going into the battery x grid tariff
+      #    + battery discharge x stock cost - export x feed-in tariff) / (house + export)
+      # Always between -feed-in tariff and the grid tariff. Grid energy going into the battery is
+      # left out here: it is counted when the battery gives it back (no double counting).
+      - name: "Effective price"
+        unique_id: se_keba_effective_price
+        unit_of_measurement: "CHF/kWh"
+        state_class: measurement
+        state: >
+          {% set g = states('sensor.grid_power') | float(none) %}
+          {% set b = states('sensor.battery_power') | float(none) %}
+          {% set h = states('sensor.house_power') | float(none) %}
+          {% if g is none or b is none or h is none %}{{ none }}
+          {% else %}
+            {% set tg = states('sensor.evcc_tariff_grid') | float(0.26) %}
+            {% set tf = states('sensor.evcc_tariff_feed_in') | float(0.1) %}
+            {% set cb = states('input_number.battery_stock_cost') | float(0) %}
+            {% set imp = [g, 0] | max %}{% set exp = [-g, 0] | max %}
+            {% set dis = [b, 0] | max %}{% set chg = [-b, 0] | max %}
+            {% set imp_house = imp - ([imp, chg] | min) %}
+            {% set den = h + exp %}
+            {% if den < 1 %}{{ none }}
+            {% else %}{{ ((imp_house * tg + dis * cb - exp * tf) / den) | round(4) }}{% endif %}
+          {% endif %}
+
 # Energy counters rebuilt from power (Riemann sum, left method).
 # The SolarEdge battery energy counters read over Modbus are not reliable (README, known issues).
 sensor:
@@ -134,3 +165,56 @@ input_boolean:
   tablet_kiosk:
     name: "Tablet kiosk"
     icon: mdi:tablet-dashboard
+
+# Average cost of the energy stored in the battery, used by sensor.effective_price.
+# Starts at 0: it is right after the first full charge (or set it by hand once).
+input_number:
+  battery_stock_cost:
+    name: "Battery stock cost"
+    min: 0
+    max: 1
+    step: 0.0001
+    mode: box
+    unit_of_measurement: "CHF/kWh"
+    icon: mdi:battery-heart-variant
+
+# Every minute: weighted average between what is stored and what comes in.
+# Charge from solar surplus = 0, charge from the grid = grid tariff (grid share of the charge =
+# min(grid import, charge power)). Unchanged while discharging. Reset to 0 at SOC <= 1 %, so that
+# leftovers and the small readings of an empty SolarEdge battery do not count.
+# ADAPT: 9.2 = usable battery capacity in kWh.
+automation:
+  - id: se_keba_battery_stock_cost
+    alias: "Battery stock cost (update)"
+    mode: single
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    actions:
+      - choose:
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.solaredge_battery_soe
+                below: 1.01
+            sequence:
+              - action: input_number.set_value
+                target: {entity_id: input_number.battery_stock_cost}
+                data: {value: 0}
+          - conditions:
+              - condition: numeric_state
+                entity_id: sensor.battery_power
+                below: -20
+            sequence:
+              - action: input_number.set_value
+                target: {entity_id: input_number.battery_stock_cost}
+                data:
+                  value: >
+                    {% set c = [-(states('sensor.battery_power') | float(0)), 0] | max %}
+                    {% set g = states('sensor.grid_power') | float(0) %}
+                    {% set tg = states('sensor.evcc_tariff_grid') | float(0.26) %}
+                    {% set old = states('input_number.battery_stock_cost') | float(0) %}
+                    {% set de = c / 60000 %}
+                    {% set e = [states('sensor.solaredge_battery_soe') | float(0) / 100 * 9.2 - de, 0] | max %}
+                    {% set grid_part = [[g, 0] | max, c] | min %}
+                    {% set price_in = grid_part * tg / c %}
+                    {{ ((e * old + de * price_in) / (e + de)) | round(4) }}
