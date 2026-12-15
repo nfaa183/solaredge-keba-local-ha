@@ -11,7 +11,7 @@ x-series) and a **SolarEdge inverter with DC-coupled battery**, without the Sola
 | Charging logic | evcc, as a Home Assistant app, **no sponsor token** | [evcc.io](https://evcc.io) |
 | Helper sensors | One HA package (this repo) | [`solaredge_keba.yaml`](homeassistant/packages/solaredge_keba.yaml) |
 | Dashboard (optional) | Native cards + power-flow-card-plus | [`energy.yaml`](homeassistant/dashboards/energy.yaml) |
-| Wall tablet dashboard (optional) | Kiosk, stacked power balance, evcc control | [`tablet.yaml`](homeassistant/dashboards/tablet.yaml) |
+| Wall tablet dashboard (optional) | Kiosk, stacked power balance, effective price, evcc control | [`tablet.yaml`](homeassistant/dashboards/tablet.yaml) |
 
 ```
  SolarEdge ONE charger --OCPP 1.6 :9000--> [ OCPP server        ]
@@ -112,6 +112,8 @@ It creates:
 | `sensor.charger_status_evcc` | `A` no car, `B` car connected, `C` charging |
 | `sensor.pv_energy`, `sensor.battery_energy_charged`, `sensor.battery_energy_discharged` | kWh counters rebuilt from power |
 | `input_boolean.tablet_kiosk` | Kiosk mode of the tablet dashboard (step 9) |
+| `input_number.battery_stock_cost` + automation *Battery stock cost (update)* | Average cost of the energy stored in the battery (step 9) |
+| `sensor.effective_price` | Effective price of the energy used by the house (step 9, needs the evcc tariffs of ha-evcc) |
 
 **Check:**
 - At night: `pv_power` = 0, and `house_power` = `grid_power` + `battery_power`.
@@ -209,14 +211,14 @@ itself after about 1 minute and stops about 3 minutes after the surplus disappea
 ## Step 9. Wall tablet dashboard (optional)
 
 One screen without scrolling for a tablet in landscape (tuned for 1280 x 800 CSS pixels):
-live flow, today's energy, a **stacked power balance** over 12 h with the **average price** of
+live flow, today's energy, a **stacked power balance** over 12 h with the **effective price** of
 the energy used, and the charger controlled through evcc.
 
 ```
  [ Right now (flow)   ][ Today (energy)     ][ Power balance, 12 h ]
  [ PV forecast | Tariff ][                  ][ sources above 0     ]
  [ Charger: mode, power, vehicle, session,  ][ uses below 0        ]
- [ solar share, max current, duration       ][ + average price     ]
+ [ solar share, max current, duration       ][ + effective price   ]
 ```
 
 1. Marketplace -> install **apexcharts-card**, **kiosk-mode** and **evcc Solar Charging**
@@ -230,9 +232,13 @@ the energy used, and the charger controlled through evcc.
    **Plug** ("Plugged in" instead of "On"); `sensor.evcc_charger_charge_duration` -> unit **h**.
 4. Add [Forecast.Solar](https://www.home-assistant.io/integrations/forecast_solar/) for the PV
    forecast tile (`sensor.energy_production_today`), or remove that tile.
-5. Add a dashboard, raw configuration editor, paste
+5. In the package, set the usable battery capacity in the *Battery stock cost* automation
+   (9.2 kWh on the reference installation). Optionally set `input_number.battery_stock_cost` once
+   by hand (for instance to your grid tariff if the battery was just charged from the grid);
+   otherwise it becomes right after the first full charge.
+6. Add a dashboard, raw configuration editor, paste
    [`homeassistant/dashboards/tablet.yaml`](homeassistant/dashboards/tablet.yaml).
-6. On the tablet (Home Assistant Companion app): Profile -> *Dashboard* -> this dashboard
+7. On the tablet (Home Assistant Companion app): Profile -> *Dashboard* -> this dashboard
    (per device). App settings -> *Keep screen on*. Android: screen lock *None*, developer option
    *Stay awake* (screen on while charging), battery protection 80 %, HA app battery *Unrestricted*.
 
@@ -245,9 +251,17 @@ How it works:
   battery discharge, grid import), uses below zero (home, charger, battery charge, grid export):
   both sides have the same height. `house_power_without_charger` avoids counting the car twice.
   Columns, not areas: ApexCharts does not stack negative values correctly in area mode.
-- **Average price:** `sensor.evcc_tariff_price_home` is computed by evcc from the solar / grid mix
-  and the tariffs set in evcc. On the reference installation: 0.26 CHF/kWh from the grid only,
-  down to about 0.10 with solar.
+- **Effective price:** solar costs 0, grid import costs the grid tariff, the battery costs what
+  its content cost, and export earns the feed-in tariff:
+  `(grid import not going into the battery x grid tariff + battery discharge x stock cost
+  - export x feed-in tariff) / (house + export)`. It stays between minus the feed-in tariff and
+  the grid tariff (from -0.10 to 0.26 / 0.378 CHF/kWh on the reference installation, peak and
+  off-peak). The **stock cost** is a weighted average updated every minute while charging (solar
+  surplus = 0, grid share = min(grid import, charge power) at the grid tariff), unchanged while
+  discharging, reset to 0 at SOC <= 1 %. This handles several charge / discharge cycles a day.
+  Why not `sensor.evcc_tariff_price_home`: evcc values self-consumed solar at the feed-in tariff
+  (so it never goes below it) and it dropped at night when the empty battery reported small
+  discharges. Round-trip battery losses (about 10 %) are ignored.
 - **Aligned zeros:** both axes have fixed symmetric bounds (+/-15 kW, +/-0.30 CHF/kWh) so that
   0 W and 0.00 CHF/kWh are on the same line. Set the W bound to your peak power.
 - **Kiosk toggle:** kiosk mode is on only while `input_boolean.tablet_kiosk` is on. Switch it off
@@ -255,7 +269,8 @@ How it works:
   `entity_settings` does nothing in kiosk-mode v16, hence the JavaScript template.
 
 **Check:** the whole dashboard fits on the tablet screen without scrolling; the stacked columns
-are symmetrical around zero; changing the charging mode on the tablet changes it in evcc.
+are symmetrical around zero; changing the charging mode on the tablet changes it in evcc; at
+night from the grid only, the effective price equals the grid tariff.
 After editing the dashboard, if the tablet still shows the old version: Android settings ->
 Apps -> Home Assistant -> *Force stop*, then Storage -> *Clear cache*.
 
