@@ -10,6 +10,7 @@
 #   sensor.keba_charging_power              keba_one_ev "Charging Power" (W)
 # The effective price (end of the template list) also uses the evcc tariffs exposed by ha-evcc:
 #   sensor.evcc_tariff_grid, sensor.evcc_tariff_feed_in (CHF/kWh or your currency)
+# PV power uses sun.sun (Sun integration, on by default).
 #
 # Load it with, in configuration.yaml:
 #   homeassistant:
@@ -19,6 +20,9 @@ template:
   - sensor:
       # PV production measured on the DC side. With a DC-coupled battery, the inverter output
       # also contains what the battery gives back, so it cannot be used as "solar production".
+      # 0 after sunset: inverter and battery DC powers are not read at the same instant, so while
+      # the battery discharges into a fluctuating load their sum swings around zero and the floor
+      # at 0 keeps only the positive part (1.1 kWh of fake production on one evening).
       - name: "PV power"
         unique_id: se_keba_pv_power
         unit_of_measurement: "W"
@@ -27,7 +31,8 @@ template:
         state: >
           {% set inv = states('sensor.solaredge_inverter_dc_power') | float(none) %}
           {% set bat = states('sensor.solaredge_battery_dc_power') | float(none) %}
-          {% if inv is none or bat is none %}{{ none }}
+          {% if is_state('sun.sun', 'below_horizon') %}0
+          {% elif inv is none or bat is none %}{{ none }}
           {% else %}{{ [inv + bat, 0] | max | round(0) }}{% endif %}
 
       # Grid power with the sign Home Assistant and evcc expect: + import, - export
