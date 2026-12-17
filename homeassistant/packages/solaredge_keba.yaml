@@ -8,8 +8,9 @@
 #   binary_sensor.keba_charging             keba_one_ev "Charging"
 #   binary_sensor.keba_vehicle_connected    keba_one_ev "Vehicle Connected"
 #   sensor.keba_charging_power              keba_one_ev "Charging Power" (W)
-# The effective price (end of file) also uses the evcc tariffs exposed by ha-evcc:
+# The effective price (end of the template list) also uses the evcc tariffs exposed by ha-evcc:
 #   sensor.evcc_tariff_grid, sensor.evcc_tariff_feed_in (CHF/kWh or your currency)
+# PV power uses sun.sun (Sun integration, on by default).
 #
 # Load it with, in configuration.yaml:
 #   homeassistant:
@@ -19,6 +20,9 @@ template:
   - sensor:
       # PV production measured on the DC side. With a DC-coupled battery, the inverter output
       # also contains what the battery gives back, so it cannot be used as "solar production".
+      # 0 after sunset: inverter and battery DC powers are not read at the same instant, so while
+      # the battery discharges into a fluctuating load their sum swings around zero and the floor
+      # at 0 keeps only the positive part (1.1 kWh of fake production on one evening).
       - name: "PV power"
         unique_id: se_keba_pv_power
         unit_of_measurement: "W"
@@ -27,7 +31,8 @@ template:
         state: >
           {% set inv = states('sensor.solaredge_inverter_dc_power') | float(none) %}
           {% set bat = states('sensor.solaredge_battery_dc_power') | float(none) %}
-          {% if inv is none or bat is none %}{{ none }}
+          {% if is_state('sun.sun', 'below_horizon') %}0
+          {% elif inv is none or bat is none %}{{ none }}
           {% else %}{{ [inv + bat, 0] | max | round(0) }}{% endif %}
 
       # Grid power with the sign Home Assistant and evcc expect: + import, - export
@@ -82,8 +87,8 @@ template:
           {% if pv is none or g is none or b is none %}{{ none }}
           {% else %}{{ [pv + g + b, 0] | max | round(0) }}{% endif %}
 
-      # House consumption without the car, used by the stacked balance of the tablet dashboard
-      # (otherwise the charger would be counted twice)
+      # House consumption without the car (otherwise the charger would be counted twice);
+      # its energy counter below is the "Rest of house" device of the Energy dashboard
       - name: "House power without charger"
         unique_id: se_keba_house_power_without_charger
         unit_of_measurement: "W"
@@ -93,6 +98,24 @@ template:
           {% set h = states('sensor.house_power') | float(none) %}
           {% set c = states('sensor.keba_charging_power') | float(0) %}
           {% if h is none %}{{ none }}{% else %}{{ [h - c, 0] | max | round(0) }}{% endif %}
+
+      # Consumption covered by PV and battery = consumption minus the grid import that goes to the
+      # house (grid power charging the battery is left out). "From PV and battery" in the
+      # SolarEdge app, blue area of the tablet chart.
+      - name: "Self-supplied power"
+        unique_id: se_keba_self_supplied_power
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        state: >
+          {% set g = states('sensor.grid_power') | float(none) %}
+          {% set b = states('sensor.battery_power') | float(none) %}
+          {% set h = states('sensor.house_power') | float(none) %}
+          {% if g is none or b is none or h is none %}{{ none }}
+          {% else %}
+            {% set imp = [g, 0] | max %}{% set chg = [-b, 0] | max %}
+            {{ [h - (imp - ([imp, chg] | min)), 0] | max | round(0) }}
+          {% endif %}
 
       # Charger status in evcc format: A = no vehicle, B = vehicle connected, C = charging
       - name: "Charger status evcc"
@@ -106,9 +129,11 @@ template:
       # Solar costs 0, grid import costs the grid tariff, the battery costs what its content
       # cost (input_number.battery_stock_cost), and export earns the feed-in tariff:
       #   (grid import not going into the battery x grid tariff
-      #    + battery discharge x stock cost - export x feed-in tariff) / (house + export)
-      # Always between -feed-in tariff and the grid tariff. Grid energy going into the battery is
-      # left out here: it is counted when the battery gives it back (no double counting).
+      #    + battery discharge x stock cost - export x feed-in tariff) / (house + solar export)
+      # Solar export = min(export, max(PV - house, 0)). Only the solar surplus enlarges the
+      # denominator: energy the battery pushes to the grid (seen with the SolarEdge battery
+      # control) is still credited at the feed-in tariff, but shows as a loss instead of
+      # lowering the price. Grid energy going into the battery is counted when it comes back out.
       - name: "Effective price"
         unique_id: se_keba_effective_price
         unit_of_measurement: "CHF/kWh"
@@ -117,6 +142,7 @@ template:
           {% set g = states('sensor.grid_power') | float(none) %}
           {% set b = states('sensor.battery_power') | float(none) %}
           {% set h = states('sensor.house_power') | float(none) %}
+          {% set pv = states('sensor.pv_power') | float(0) %}
           {% if g is none or b is none or h is none %}{{ none }}
           {% else %}
             {% set tg = states('sensor.evcc_tariff_grid') | float(0.26) %}
@@ -125,7 +151,8 @@ template:
             {% set imp = [g, 0] | max %}{% set exp = [-g, 0] | max %}
             {% set dis = [b, 0] | max %}{% set chg = [-b, 0] | max %}
             {% set imp_house = imp - ([imp, chg] | min) %}
-            {% set den = h + exp %}
+            {% set exp_pv = [exp, [pv - h, 0] | max] | min %}
+            {% set den = h + exp_pv %}
             {% if den < 1 %}{{ none }}
             {% else %}{{ ((imp_house * tg + dis * cb - exp * tf) / den) | round(4) }}{% endif %}
           {% endif %}
@@ -155,6 +182,17 @@ sensor:
     name: "Battery energy discharged"
     unique_id: se_keba_battery_energy_discharged
     source: sensor.battery_discharge_power
+    method: left
+    unit_prefix: k
+    unit_time: h
+    round: 3
+
+  # Add it as an individual device "Rest of house" in the Energy dashboard: the Sankey then
+  # shows it instead of "Untracked consumption"
+  - platform: integration
+    name: "House energy without charger"
+    unique_id: se_keba_house_energy_without_charger
+    source: sensor.house_power_without_charger
     method: left
     unit_prefix: k
     unit_time: h
