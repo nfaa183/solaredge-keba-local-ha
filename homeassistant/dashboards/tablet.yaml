@@ -2,7 +2,8 @@
 # Tuned for a 1280 x 800 CSS viewport (Samsung Galaxy Tab A11+ in landscape).
 #
 # Community parts (Settings -> Marketplace):
-#   - power-flow-card-plus   (live flow)
+#   - Helios                 (live 3D energy flow of the house, card custom:helios-card)
+#   - Helios Forecast        (self-learning PV forecast, integration)
 #   - apexcharts-card        (12 h chart, SolarEdge style, + spending and battery SOC)
 #   - card-mod               (smaller font in the daily totals)
 #   - kiosk-mode             (hides header and sidebar)
@@ -14,12 +15,13 @@
 #   (select.evcc_charger_mode...). With another title, replace "charger".
 # - Meter energy counters: sensor.meter_1_energy_imported / _exported are the default ids of the
 #   SolarEdge Modbus integration in English; use the ids of your Energy dashboard grid source.
+# - Helios Forecast entity ids start with the name given to the integration ("Helios Forecast").
 #
 # Layout: a single section spanning 3 columns gives a 36-column grid. Cards have a fixed size
 # (grid_options) and CSS grid auto-placement fills the gaps in card order, so the order matters:
-#   [ Right now (flow) 12x6 ][ Date 12x1           ][ Power, 12 h   ]
-#   [                       ][ Sankey 12x4         ][ 12 x 10, full ]
-#   [ Charging mode 12x1    ][ PV forecast | tariff][ height        ]
+#   [ Right now (Helios)    ][ Date 12x1           ][ Power, 12 h   ]
+#   [ 12x6                  ][ Sankey 12x4         ][ 12 x 10, full ]
+#   [ Charging mode 12x1    ][ PV forecast | price ][ height        ]
 #   [ 6 charger tiles 6x1   ][ Daily totals 12x4   ][               ]
 # Headings need columns: 12, otherwise they take the full width.
 
@@ -50,23 +52,15 @@ views:
             icon: mdi:chart-line
             grid_options: {columns: 12, rows: 1}
 
-          - type: custom:power-flow-card-plus
-            entities:
-              grid: {entity: sensor.grid_power, name: Grid}              # + import, - export
-              solar: {entity: sensor.pv_power, name: Solar}
-              battery:
-                entity: sensor.battery_power                             # + discharge, - charge
-                state_of_charge: sensor.solaredge_battery_soe
-                name: Battery
-              home: {entity: sensor.house_power, name: Home, override_state: true}
-              individual:
-                - entity: sensor.keba_charging_power
-                  name: Charger
-                  icon: mdi:ev-station
-                  display_zero: true
-            watt_threshold: 1000
-            kw_decimals: 2
-            clickable_entities: true
+          # Helios reads its sources (solar, grid, battery, devices) and the grid prices from the
+          # Energy dashboard settings: no entity to configure here. With show-cost, it shows the
+          # current tariff; set the evcc tariffs as grid prices in the Energy settings (README,
+          # step 9). The basemap around the house is downloaded from the Internet.
+          - type: custom:helios-card
+            auto-hide-ui: true
+            no-ui-delay: 5
+            camera-locked: true
+            show-cost: true
             grid_options: {columns: 12, rows: 6}
 
           - type: energy-date-selection
@@ -143,17 +137,21 @@ views:
             group_by_area: false
             grid_options: {columns: 12, rows: 4}
 
+          # Today's PV forecast from Helios Forecast ("day 1" = today, "day 2" = tomorrow).
+          # Set its display precision to 1 decimal in the entity settings.
           - type: tile
-            entity: sensor.energy_production_today          # Forecast.Solar
+            entity: sensor.helios_forecast_energy_day_1
             name: PV forecast
             icon: mdi:weather-sunny
             color: amber
             grid_options: {columns: 6, rows: 1}
+          # The grid tariff is already on the Helios card (show-cost), so this tile shows the
+          # effective price of the energy used by the house (package, step 9).
           - type: tile
-            entity: sensor.evcc_tariff_grid
-            name: Grid tariff
-            icon: mdi:cash
-            color: orange
+            entity: sensor.effective_price
+            name: Effective price
+            icon: mdi:cash-check
+            color: teal
             grid_options: {columns: 6, rows: 1}
 
           - type: tile
