@@ -3,7 +3,7 @@
 #
 # Community parts (Settings -> Marketplace):
 #   - power-flow-card-plus   (live flow)
-#   - apexcharts-card        (12 h chart, SolarEdge style, + effective price)
+#   - apexcharts-card        (12 h chart, SolarEdge style, + spending and battery SOC)
 #   - card-mod               (smaller font in the daily totals)
 #   - kiosk-mode             (hides header and sidebar)
 #   - ha-evcc (marq24)       (charger control through evcc, tariffs)
@@ -73,11 +73,11 @@ views:
             grid_options: {columns: 12, rows: 1}
 
           # SolarEdge-app style: overlapping (not stacked) areas, 15-min averages, plus the
-          # effective price (package) on a second axis. Both axes have the same min/max ratio
-          # (-5/20 kW, -0.10/0.40 CHF/kWh), so 0 W and 0.00 CHF/kWh are on the same line, one fifth
-          # from the bottom; the band below zero is only used by negative prices.
-          # ADAPT: 20 kW = your peak consumption, 0.40 = your highest grid tariff, -0.10 = minus
-          # your feed-in tariff (keep the 1:4 ratio on both axes).
+          # spending in CHF/h (package) and the battery state of charge. The kW and CHF/h axes have the
+          # same min/max ratio (-5/20 kW, -2/8 CHF/h), and the hidden SOC axis too (-25/100 %), so all
+          # zeros are on the same line, one fifth from the bottom; the band below zero only serves
+          # negative spending (selling the solar surplus).
+          # ADAPT: 20 kW = your peak consumption, 8 CHF/h = peak power x highest grid tariff, keep 1:4.
           - type: custom:apexcharts-card
             graph_span: 12h
             update_interval: 1min
@@ -95,8 +95,11 @@ views:
                  yaxis_id: w, transform: "return parseFloat(x);"}
               - {entity: sensor.self_supplied_power, name: From PV and battery, color: "#5C6BC0",
                  opacity: 0.55, yaxis_id: w, transform: "return parseFloat(x);"}
-              - {entity: sensor.effective_price, name: Effective price, type: line, color: "#00ACC1",
-                 stroke_width: 3, opacity: 1, yaxis_id: price, transform: "return parseFloat(x);"}
+              - {entity: sensor.spending, name: Spending, type: line, color: "#00ACC1",
+                 stroke_width: 3, opacity: 1, yaxis_id: chf, transform: "return parseFloat(x);"}
+              - {entity: sensor.solaredge_battery_soe, name: Battery SOC, type: line, color: "#8BC34A",
+                 stroke_width: 2, stroke_dash: 4, opacity: 1, yaxis_id: soc,
+                 transform: "return parseFloat(x);"}
             yaxis:
               - id: w
                 min: -5000
@@ -106,14 +109,18 @@ views:
                   tickAmount: 5
                   title: {text: kW}
                   labels: {formatter: "EVAL:function(v){return v<-1?'':(v/1000).toFixed(0)}"}
-              - id: price
+              - id: chf
                 opposite: true
-                min: -0.1
-                max: 0.4
+                min: -2
+                max: 8
                 apex_config:
                   tickAmount: 5
-                  title: {text: CHF/kWh}
-                  labels: {formatter: "EVAL:function(v){return v.toFixed(2)}"}
+                  title: {text: CHF/h}
+                  labels: {formatter: "EVAL:function(v){return v.toFixed(0)}"}
+              - id: soc
+                min: -25
+                max: 100
+                show: false
             apex_config:
               chart: {height: 560}
               fill: {type: solid}          # without it the areas are not filled
@@ -123,8 +130,9 @@ views:
                 shared: true
                 y:
                   formatter: >-
-                    EVAL:function(v,o){return (o&&o.w&&o.w.config.series[o.seriesIndex].name==='Effective price')
-                    ? v.toFixed(3)+' CHF/kWh' : (v/1000).toFixed(2)+' kW'}
+                    EVAL:function(v,o){var n=o&&o.w&&o.w.config.series[o.seriesIndex].name;
+                    return n==='Spending' ? v.toFixed(2)+' CHF/h' : (n==='Battery SOC' ? v.toFixed(0)+' %'
+                    : (v/1000).toFixed(2)+' kW')}
             grid_options: {columns: 12, rows: 10}
 
           # Cumulated flows of the selected day. Horizontal: the vertical layout keeps an empty

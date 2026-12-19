@@ -114,7 +114,7 @@ It creates:
 | `sensor.pv_energy`, `sensor.battery_energy_charged`, `sensor.battery_energy_discharged` | kWh counters rebuilt from power |
 | `input_boolean.tablet_kiosk` | Kiosk mode of the tablet dashboard (step 9) |
 | `input_number.battery_stock_cost` + automation *Battery stock cost (update)* | Average cost of the energy stored in the battery (step 9) |
-| `sensor.effective_price` | Effective price of the energy used by the house (step 9, needs the evcc tariffs of ha-evcc) |
+| `sensor.effective_price`, `sensor.spending` | Effective price (CHF/kWh) and spending (CHF/h) of the energy used by the house (step 9, needs the evcc tariffs of ha-evcc) |
 
 **Check:**
 - At night: `pv_power` = 0, and `house_power` = `grid_power` + `battery_power`.
@@ -213,15 +213,15 @@ itself after about 1 minute and stops about 3 minutes after the surplus disappea
 
 One screen without scrolling for a tablet in landscape (tuned for 1280 x 800 CSS pixels):
 live flow, today's energy as a Sankey diagram plus daily totals, a 12 h chart in the style of the
-SolarEdge app with the **effective price** of the energy used, and the charger controlled through
-evcc.
+SolarEdge app with the **spending in CHF/h** and the battery state of charge, and the charger
+controlled through evcc.
 
 ```
  [ Right now (flow)    ][ Date                    ][ Power, last 12 h    ]
  [                     ][ Sankey (today)          ][ consumption,        ]
  [ Charging mode       ][ PV forecast | Tariff    ][ production,         ]
  [ 6 charger tiles     ][ Daily totals (kWh) x 6  ][ from PV and battery ]
- [                     ][                         ][ + effective price   ]
+ [                     ][                         ][ + CHF/h, battery SOC]
 ```
 
 1. Marketplace -> install **apexcharts-card**, **card-mod**, **kiosk-mode** and **evcc Solar
@@ -255,10 +255,12 @@ How it works:
   The Sankey card has a fixed height (4 rows); in vertical layout it keeps an empty band at the
   bottom, hence the horizontal layout.
 - **12 h chart:** overlapping areas (not stacked) like the SolarEdge app: consumption (car
-  included), production, and the part of the consumption covered by PV and battery. 15-min
-  averages. Both axes have the same min/max ratio (-5 / 20 kW, -0.10 / 0.40 CHF/kWh), so the two
-  zeros are on the same line one fifth from the bottom; the band below zero only serves negative
-  prices. `fill: {type: solid}` is needed, otherwise the areas are not filled.
+  included), production, and the part of the consumption covered by PV and battery, plus the
+  spending in CHF/h (numerator of the effective price, negative when selling the solar surplus) and
+  the battery state of charge (dashed, hidden axis). 15-min averages. All axes have the same
+  min/max ratio (-5 / 20 kW, -2 / 8 CHF/h, -25 / 100 %), so the zeros are on the same line one
+  fifth from the bottom; the band below zero only serves negative spending. A dynamic scale would
+  move the zero. `fill: {type: solid}` is needed, otherwise the areas are not filled.
 - **Effective price:** solar costs 0, grid import costs the grid tariff, the battery costs what
   its content cost, and export earns the feed-in tariff:
   `(grid import not going into the battery x grid tariff + battery discharge x stock cost
