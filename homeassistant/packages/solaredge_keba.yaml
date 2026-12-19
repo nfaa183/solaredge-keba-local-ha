@@ -157,6 +157,27 @@ template:
             {% else %}{{ ((imp_house * tg + dis * cb - exp * tf) / den) | round(4) }}{% endif %}
           {% endif %}
 
+      # Spending in CHF/h (tablet chart) = numerator of the effective price / 1000:
+      # grid import not going into the battery x grid tariff + battery discharge x stock cost
+      # - export x feed-in tariff. Negative when selling the solar surplus.
+      - name: "Spending"
+        unique_id: se_keba_spending
+        unit_of_measurement: "CHF/h"
+        state_class: measurement
+        state: >
+          {% set g = states('sensor.grid_power') | float(none) %}
+          {% set b = states('sensor.battery_power') | float(none) %}
+          {% if g is none or b is none %}{{ none }}
+          {% else %}
+            {% set tg = states('sensor.evcc_tariff_grid') | float(0.26) %}
+            {% set tf = states('sensor.evcc_tariff_feed_in') | float(0.1) %}
+            {% set cb = states('input_number.battery_stock_cost') | float(0) %}
+            {% set imp = [g, 0] | max %}{% set exp = [-g, 0] | max %}
+            {% set dis = [b, 0] | max %}{% set chg = [-b, 0] | max %}
+            {% set imp_house = imp - ([imp, chg] | min) %}
+            {{ ((imp_house * tg + dis * cb - exp * tf) / 1000) | round(3) }}
+          {% endif %}
+
 # Energy counters rebuilt from power (Riemann sum, left method).
 # The SolarEdge battery energy counters read over Modbus are not reliable (README, known issues).
 sensor:
