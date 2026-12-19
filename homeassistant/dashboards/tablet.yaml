@@ -61,6 +61,8 @@ views:
             no-ui-delay: 5
             camera-locked: true
             show-cost: true
+            show-sun-times: false      # the sunrise/sunset markers overlapped the power chips
+            max-expected-power: 11000  # W, peak PV power (default 5000)
             grid_options: {columns: 12, rows: 6}
 
           - type: energy-date-selection
