@@ -11,7 +11,7 @@ x-series) and a **SolarEdge inverter with DC-coupled battery**, without the Sola
 | Charging logic | evcc, as a Home Assistant app, **no sponsor token** | [evcc.io](https://evcc.io) |
 | Helper sensors | One HA package (this repo) | [`solaredge_keba.yaml`](homeassistant/packages/solaredge_keba.yaml) |
 | Dashboard (optional) | Native cards + power-flow-card-plus | [`energy.yaml`](homeassistant/dashboards/energy.yaml) |
-| Wall tablet dashboard (optional) | Kiosk, SolarEdge-style chart, effective price, daily totals, evcc control | [`tablet.yaml`](homeassistant/dashboards/tablet.yaml) |
+| Wall tablet dashboard (optional) | Kiosk, Helios 3D flow, SolarEdge-style chart, effective price, daily totals, evcc control | [`tablet.yaml`](homeassistant/dashboards/tablet.yaml) |
 
 ```
  SolarEdge ONE charger --OCPP 1.6 :9000--> [ OCPP server        ]
@@ -40,7 +40,7 @@ Trade-off: the charger disappears from the SolarEdge app.
 | OCPP integration | v0.13.0 |
 | evcc | 0.320.0 (Home Assistant app) |
 | power-flow-card-plus | v0.6.1 |
-| Tablet dashboard only | apexcharts-card v3.0.0, card-mod v4.2.1, kiosk-mode v16.1.0, ha-evcc 2026.12.2 |
+| Tablet dashboard only | Helios v2026.9.6, Helios Forecast v2026.9.6, apexcharts-card v3.0.0, card-mod v4.2.1, kiosk-mode v16.1.0, ha-evcc 2026.12.2 |
 
 Since HA 2026.11, HACS is built in as **Settings -> Marketplace**. "Marketplace" below means that.
 
@@ -212,19 +212,20 @@ itself after about 1 minute and stops about 3 minutes after the surplus disappea
 ## Step 9. Wall tablet dashboard (optional)
 
 One screen without scrolling for a tablet in landscape (tuned for 1280 x 800 CSS pixels):
-live flow, today's energy as a Sankey diagram plus daily totals, a 12 h chart in the style of the
+live 3D flow of the house (Helios), today's energy as a Sankey diagram plus daily totals, a 12 h chart in the style of the
 SolarEdge app with the **spending in CHF/h** and the battery state of charge, and the charger
 controlled through evcc.
 
 ```
- [ Right now (flow)    ][ Date                    ][ Power, last 12 h    ]
+ [ Right now (Helios)  ][ Date                    ][ Power, last 12 h    ]
  [                     ][ Sankey (today)          ][ consumption,        ]
- [ Charging mode       ][ PV forecast | Tariff    ][ production,         ]
+ [ Charging mode       ][ PV forecast | Eff. price][ production,         ]
  [ 6 charger tiles     ][ Daily totals (kWh) x 6  ][ from PV and battery ]
  [                     ][                         ][ + CHF/h, battery SOC]
 ```
 
-1. Marketplace -> install **apexcharts-card**, **card-mod**, **kiosk-mode** and **evcc Solar
+1. Marketplace -> install **Helios** (ReikanYsora/Helios), **Helios Forecast**
+   (ReikanYsora/Helios-Forecast), **apexcharts-card**, **card-mod**, **kiosk-mode** and **evcc Solar
    Charging** (marq24/ha-evcc). Add the ha-evcc integration: host `http://127.0.0.1:7070` when
    evcc runs as an HA app (host network), websocket on.
    The setup form must be submitted with **every field**, including the two "extended ...
@@ -232,12 +233,23 @@ controlled through evcc.
 2. ha-evcc entity ids contain the evcc loadpoint title. The dashboard assumes a loadpoint called
    "Charger" (`select.evcc_charger_mode`...). Adapt the ids if yours differs.
 3. Energy dashboard: add the *Rest of house* device (step 5), otherwise the Sankey shows
-   "Untracked consumption" for the house.
+   "Untracked consumption" for the house. Grid source: set *Use an entity with current price* to
+   `sensor.evcc_tariff_grid` (import) and `sensor.evcc_tariff_feed_in` (export). The Helios card
+   reads its sources and these prices from the Energy settings (cost chip with `show-cost`).
 4. Optional entity settings, for nicer tiles: `binary_sensor.evcc_charger_connected` -> *Show as*
    **Plug** ("Plugged in" instead of "On"); `sensor.evcc_charger_charge_duration` -> unit **h**;
    display precision **1 decimal** on the six energy counters of the daily totals.
-5. Add [Forecast.Solar](https://www.home-assistant.io/integrations/forecast_solar/) for the PV
-   forecast tile (`sensor.energy_production_today`), or remove that tile.
+5. Add the **Helios Forecast** integration for the PV forecast tile
+   (`sensor.helios_forecast_energy_day_1`, today). Enter **one line per roof plane** (tilt,
+   azimuth with 180 = south, kWp; tick *add another* to add the next plane), the inverter AC limit,
+   your PV energy counter (`sensor.pv_energy`, used to learn) and optionally the battery (capacity,
+   `sensor.solaredge_battery_soe`, charge / discharge limits). The plane data is in the installer's
+   3D model: SolarEdge monitoring -> site -> Digital Twin; the API behind it
+   (`/services/layout/physical/site/<id>`, then the JSON model it links to,
+   `moduleGroupDetails`) gives azimuth and tilt **in radians** and the optimizers of each group.
+   Reference installation: 217 deg / 9 deg / 4.68 kWp, 217 deg / 17 deg / 2.34 kWp,
+   37 deg / 17 deg / 3.90 kWp (28 x 390 W). Or use Forecast.Solar (`sensor.energy_production_today`),
+   or remove that tile.
 6. In the package, set the usable battery capacity in the *Battery stock cost* automation
    (9.2 kWh on the reference installation). Optionally set `input_number.battery_stock_cost` once
    by hand (for instance to your grid tariff if the battery was just charged from the grid);
@@ -274,6 +286,16 @@ How it works:
   Why not `sensor.evcc_tariff_price_home`: evcc values self-consumed solar at the feed-in tariff
   (so it never goes below it) and it dropped at night when the empty battery reported small
   discharges. Round-trip battery losses (about 10 %) are ignored.
+- **Helios card:** live 3D view of the house with animated flows between solar, grid, battery,
+  house and devices, from the Energy settings. It replaces the classic power flow card
+  (`power-flow-card-plus`, still used by the step 8 dashboard). `camera-locked` keeps the view
+  fixed on a wall tablet, `auto-hide-ui` hides its controls after `no-ui-delay` seconds. The basemap
+  around the house needs Internet access.
+- **PV forecast:** Forecast.Solar assumes a flat horizon, so it ignores the shade of surrounding
+  hills or mountains. Helios Forecast learns from the real production and should correct for
+  it over time (its *Forecast reliability* sensor shows how far it got).
+- **Effective price tile:** the grid tariff is already shown by the Helios card, so the tile next
+  to the forecast shows `sensor.effective_price`.
 - **Daily totals:** native `statistic` cards (change over the calendar day) in a 3-column grid
   card; they follow the date selector like the Sankey. card-mod lowers the font (the selectors
   need the `ha-card` prefix; reload the page after installing card-mod).
