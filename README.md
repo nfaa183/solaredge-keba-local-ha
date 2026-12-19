@@ -40,7 +40,7 @@ Trade-off: the charger disappears from the SolarEdge app.
 | OCPP integration | v0.13.0 |
 | evcc | 0.320.0 (Home Assistant app) |
 | power-flow-card-plus | v0.6.1 |
-| Tablet dashboard only | Helios v2026.9.6, Helios Forecast v2026.9.6, apexcharts-card v3.0.0, card-mod v4.2.1, kiosk-mode v16.1.0, ha-evcc 2026.12.2 |
+| Tablet dashboard only | Helios v2026.9.6, Helios Forecast v2026.9.6, apexcharts-card v3.2.0, card-mod v4.2.1, kiosk-mode v16.1.0, ha-evcc 2026.12.2 |
 
 Since HA 2026.11, HACS is built in as **Settings -> Marketplace**. "Marketplace" below means that.
 
@@ -269,10 +269,12 @@ How it works:
 - **12 h chart:** overlapping areas (not stacked) like the SolarEdge app: consumption (car
   included), production, and the part of the consumption covered by PV and battery, plus the
   spending in CHF/h (numerator of the effective price, negative when selling the solar surplus) and
-  the battery state of charge (dashed, hidden axis). 15-min averages. All axes have the same
-  min/max ratio (-5 / 20 kW, -2 / 8 CHF/h, -25 / 100 %), so the zeros are on the same line one
-  fifth from the bottom; the band below zero only serves negative spending. A dynamic scale would
-  move the zero. `fill: {type: solid}` is needed, otherwise the areas are not filled.
+  the battery state of charge (dashed, hidden axis). 15-min averages, `monotoneCubic` curves (no
+  overshoot). All axes have the same min/max ratio (-5 / 15 kW, -2 / 6 CHF/h, -33.33 / 100 %), so
+  the zeros are on the same line one quarter from the bottom; the band below zero only serves
+  negative spending. A dynamic scale would move the zero. With `energy_date_selection:
+  {today: graph_span}` (apexcharts-card 3.1 or later) the chart shows the last 12 h when the date
+  selector is on today, and the selected day otherwise. `fill: {type: solid}` is needed, otherwise the areas are not filled.
 - **Effective price:** solar costs 0, grid import costs the grid tariff, the battery costs what
   its content cost, and export earns the feed-in tariff:
   `(grid import not going into the battery x grid tariff + battery discharge x stock cost
