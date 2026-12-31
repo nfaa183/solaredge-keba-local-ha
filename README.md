@@ -235,7 +235,7 @@ controlled through evcc.
 3. Energy dashboard: add the *Rest of house* device (step 5), otherwise the Sankey shows
    "Untracked consumption" for the house. Grid source: set *Use an entity with current price* to
    `sensor.evcc_tariff_grid` (import) and `sensor.evcc_tariff_feed_in` (export). The Helios card
-   reads its sources and these prices from the Energy settings (cost chip with `show-cost`).
+   reads its sources from the Energy settings.
 4. Optional entity settings, for nicer tiles: `binary_sensor.evcc_charger_connected` -> *Show as*
    **Plug** ("Plugged in" instead of "On"); `sensor.evcc_charger_charge_duration` -> unit **h**;
    display precision **1 decimal** on the six energy counters of the daily totals.
@@ -292,12 +292,14 @@ How it works:
   house and devices, from the Energy settings. It replaces the classic power flow card
   (`power-flow-card-plus`, still used by the step 8 dashboard). `camera-locked` keeps the view
   fixed on a wall tablet, `auto-hide-ui` hides its controls after `no-ui-delay` seconds. The basemap
-  around the house needs Internet access.
+  around the house needs Internet access. Devices of the Energy settings (the charger) are only
+  drawn once assigned to a monitoring group (`monitoring-groups`, keyed by their energy sensor).
+  Its cost chip is turned off (`show-cost: false`): it only multiplies the live grid import by the
+  tariff, so it shows about 0 while the battery supplies the house, unlike `sensor.spending`.
 - **PV forecast:** Forecast.Solar assumes a flat horizon, so it ignores the shade of surrounding
   hills or mountains. Helios Forecast learns from the real production and should correct for
   it over time (its *Forecast reliability* sensor shows how far it got).
-- **Effective price tile:** the grid tariff is already shown by the Helios card, so the tile next
-  to the forecast shows `sensor.effective_price`.
+- **Effective price tile:** the tile next to the forecast shows `sensor.effective_price`.
 - **Daily totals:** native `statistic` cards (change over the calendar day) in a 3-column grid
   card; they follow the date selector like the Sankey. card-mod lowers the font (the selectors
   need the `ha-card` prefix; reload the page after installing card-mod).

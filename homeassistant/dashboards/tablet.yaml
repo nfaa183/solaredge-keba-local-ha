@@ -53,16 +53,20 @@ views:
             grid_options: {columns: 12, rows: 1}
 
           # Helios reads its sources (solar, grid, battery, devices) and the grid prices from the
-          # Energy dashboard settings: no entity to configure here. With show-cost, it shows the
-          # current tariff; set the evcc tariffs as grid prices in the Energy settings (README,
-          # step 9). The basemap around the house is downloaded from the Internet.
+          # Energy dashboard settings. The basemap around the house is downloaded from the Internet.
           - type: custom:helios-card
             auto-hide-ui: true
             no-ui-delay: 5
             camera-locked: true
-            show-cost: true
+            show-cost: false           # its cost chip = live grid import x tariff only: ~0 while the
+                                       # battery supplies the house, contradicts sensor.spending
             show-sun-times: false      # the sunrise/sunset markers overlapped the power chips
             max-expected-power: 11000  # W, peak PV power (default 5000)
+            # Energy-dashboard devices are only drawn when assigned to a monitoring group (1 to 4),
+            # keyed by their energy sensor (stat_consumption).
+            monitoring-groups: {sensor.keba_total_energy: 1}
+            monitoring-group-names: {"1": Charger}
+            monitoring-group-icons: {"1": "mdi:ev-station"}
             grid_options: {columns: 12, rows: 6}
 
           - type: energy-date-selection
