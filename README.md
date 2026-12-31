@@ -218,6 +218,8 @@ live 3D flow of the house (Helios), today's energy as a Sankey diagram plus dail
 SolarEdge app with the **spending in CHF/h** and the battery state of charge, and the charger
 controlled through evcc.
 
+<img width="1597" height="718" alt="Wall tablet dashboard: live 3D flow (Helios), today's Sankey and daily totals, 12 h chart with spending and battery SOC, evcc charger control" src="https://github.com/user-attachments/assets/1264ae36-e586-4b0c-938a-b40fe62e5ca3" />
+
 ```
  [ Right now (Helios)  ][ Date                    ][ Power, last 12 h    ]
  [                     ][ Sankey (today)          ][ consumption,        ]
