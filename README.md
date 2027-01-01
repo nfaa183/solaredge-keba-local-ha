@@ -1,7 +1,14 @@
-# SolarEdge PV + SolarEdge ONE EV Charger, fully local in Home Assistant
+# SolarEdge PV + SolarEdge Home EV Charger (KEBA P30), fully local in Home Assistant
 
-Solar-surplus EV charging with a **SolarEdge ONE EV Charger** (a rebranded KEBA KeContact P30
-x-series) and a **SolarEdge inverter with DC-coupled battery**, without the SolarEdge cloud.
+Solar-surplus EV charging with a **SolarEdge Home EV Charger** (`SE-EVK22C00-01`, a rebranded
+KEBA KeContact P30 x-series) and a **SolarEdge inverter with DC-coupled battery**, without the
+SolarEdge cloud.
+
+> **Check your charger model first.** This guide is for the KEBA-based charger: it has a web
+> interface with an OCPP page, and its UDP `report 1` shows a `Product` starting with `KC-P30`.
+> The newer *SolarEdge ONE EV Charger* (`Product` `ONE_EV`, firmware 04.00.xx) is different
+> hardware without a web interface, so step 6 is not possible on it
+> ([details](https://github.com/mousehome-net/keba_one_ev/issues/12)).
 
 | Role | Component | Link |
 | --- | --- | --- |
@@ -14,7 +21,7 @@ x-series) and a **SolarEdge inverter with DC-coupled battery**, without the Sola
 | Wall tablet dashboard (optional) | Kiosk, Helios 3D flow, SolarEdge-style chart, effective price, daily totals, evcc control | [`tablet.yaml`](homeassistant/dashboards/tablet.yaml) |
 
 ```
- SolarEdge ONE charger --OCPP 1.6 :9000--> [ OCPP server        ]
+ SolarEdge Home EV     --OCPP 1.6 :9000--> [ OCPP server        ]
  (KEBA P30 x-series)   --UDP 7090-------> [ keba_one_ev        ]  Home Assistant  <--entities-->  evcc
  SE10K inverter        --Modbus TCP-----> [ SolarEdge Modbus   ]  + package                       (surplus logic)
  (meter + battery)
@@ -36,7 +43,7 @@ client that reports the charger to SolarEdge from the Home Assistant data).
 | --- | --- |
 | Inverter | SolarEdge SE10K (SetApp), three-phase |
 | Battery | 2 x SolarEdge 48 V, 4.6 kWh each (9.2 kWh), DC-coupled |
-| Charger | SolarEdge ONE EV Charger = KEBA KC-P30 x-series, firmware 2.1.1, three-phase |
+| Charger | SolarEdge Home EV Charger 22 kW, 6 m Type 2 cable (`SE-EVK22C00-01`) = KEBA KC-P30 x-series, firmware 2.1.1, three-phase |
 | Home Assistant | HAOS 2026.12.0 |
 | keba_one_ev | v1.9.0 |
 | OCPP integration | v0.13.0 |
@@ -63,9 +70,10 @@ meter power, battery DC power, battery state of energy.
 **Check:** with a car plugged in, *Vehicle Connected* is `on` and *Charging Power* follows the
 car's charging power.
 
-On the SolarEdge ONE firmware, only the current setpoint works over UDP: start/stop, energy
-target and phase switching are ignored (the author removed them in v1.7.0 / v1.8.0). That is why
-step 6 uses OCPP for control.
+keba_one_ev v1.9.0 only offers the current setpoint as a control. Start/stop and the energy target
+were removed in v1.7.0 because the SolarEdge ONE ignores them; v1.10.0-beta.1 brings them back for
+`KC-P30` chargers. On this charger, UDP `ena 0` does stop the charge, but the Tesla used for the
+test did not resume after `ena 1`. That is why step 6 uses OCPP for control.
 
 ## Step 3. Rename the source entities
 
