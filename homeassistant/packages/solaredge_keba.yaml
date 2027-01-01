@@ -1,4 +1,4 @@
-# SolarEdge + KEBA (SolarEdge ONE) local setup: all helper sensors in one package.
+# SolarEdge + KEBA P30 (SolarEdge Home EV Charger) local setup: all helper sensors in one package.
 #
 # Requires the source entities to be renamed first (README, step 3):
 #   sensor.solaredge_inverter_dc_power      inverter DC power (W)
